@@ -1,1 +1,1 @@
-return { "williamboman/mason-lspconfig.nvim", config = function() end }
+return { "mason-org/mason-lspconfig.nvim", config = function() end }

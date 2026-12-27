@@ -66,7 +66,6 @@ return {
 				},
 				-- LSP Server Settings
 				-- Sets the default configuration for an LSP client (or all clients if the special name "*" is used).
-				---@alias lazyvim.lsp.Config vim.lsp.Config|{mason?:boolean, enabled?:boolean, keys?:LazyKeysLspSpec[]}
 				---@type table<string, lazyvim.lsp.Config|boolean>
 				servers = {
 					-- configuration for all lsp servers
@@ -92,7 +91,7 @@ return {
               { "<c-k>", function() return vim.lsp.buf.signature_help() end, mode = "i", desc = "Signature Help", has = "signatureHelp" },
               { "<leader>ca", vim.lsp.buf.code_action, desc = "Code Action", mode = { "n", "x" }, has = "codeAction" },
               { "<leader>cc", vim.lsp.codelens.run, desc = "Run Codelens", mode = { "n", "x" }, has = "codeLens" },
-              { "<leader>cC", vim.lsp.codelens.refresh, desc = "Refresh & Display Codelens", mode = { "n" }, has = "codeLens" },
+              { "<leader>cC", function() vim.lsp.codelens.enable(true, { bufnr = 0 }) end, desc = "Refresh & Display Codelens", mode = { "n" }, has = "codeLens" },
               { "<leader>cR", function() Snacks.rename.rename_file() end, desc = "Rename File", mode = { "n" }, has = { "workspace/didRenameFiles", "workspace/willRenameFiles" } },
               { "<leader>cr", vim.lsp.buf.rename, desc = "Rename", has = "rename" },
               { "<leader>cA", LazyVim.lsp.action.source, desc = "Source Action", has = "codeAction" },
@@ -117,7 +116,6 @@ return {
 					stylua = { enabled = false },
 					emmylua_ls = {
 						enabled = lua_lsp == "emmylua_ls",
-						---@type lspconfig.settings.emmylua_ls
 						settings = {
 							emmylua = {
 								codeLens = {
@@ -148,7 +146,6 @@ return {
 						-- for specific lsp servers
 						-- ---@type LazyKeysSpec[]
 						-- keys = {},
-						---@type lspconfig.settings.lua_ls
 						settings = {
 							Lua = {
 								workspace = {
@@ -233,10 +230,12 @@ return {
 			-- code lens
 			if opts.codelens.enabled and vim.lsp.codelens then
 				Snacks.util.lsp.on({ method = "textDocument/codeLens" }, function(buffer)
-					vim.lsp.codelens.refresh()
+					vim.lsp.codelens.enable(true, { bufnr = buffer })
 					vim.api.nvim_create_autocmd({ "BufEnter", "CursorHold", "InsertLeave" }, {
 						buffer = buffer,
-						callback = vim.lsp.codelens.refresh,
+						callback = function()
+							vim.lsp.codelens.enable(true, { bufnr = buffer })
+						end,
 					})
 				end)
 			end
@@ -255,19 +254,20 @@ return {
 			end
 			vim.diagnostic.config(vim.deepcopy(opts.diagnostics))
 
-			if opts.capabilities then
-				LazyVim.deprecate(
-					"lsp-config.opts.capabilities",
-					"Use lsp-config.opts.servers['*'].capabilities instead"
-				)
-				opts.servers["*"] = vim.tbl_deep_extend("force", opts.servers["*"] or {}, {
-					capabilities = opts.capabilities,
-				})
+			local global_server_opts = opts.servers["*"]
+			if type(global_server_opts) ~= "table" then
+				global_server_opts = {}
 			end
 
-			if opts.servers["*"] then
-				vim.lsp.config("*", opts.servers["*"])
+			local has_cmp, cmp_nvim_lsp = pcall(require, "cmp_nvim_lsp")
+			if has_cmp then
+				global_server_opts = vim.tbl_deep_extend("force", global_server_opts, {
+					capabilities = cmp_nvim_lsp.default_capabilities(),
+				})
 			end
+			opts.servers["*"] = global_server_opts
+
+			vim.lsp.config("*", global_server_opts)
 
 			-- get all the servers that are available through mason-lspconfig
 			local have_mason = LazyVim.has("mason-lspconfig.nvim")
@@ -328,7 +328,7 @@ return {
 				"shfmt",
 			},
 		},
-		---@param opts MasonSettings | {ensure_installed: string[]}
+		---@param opts { ensure_installed: string[] }
 		config = function(_, opts)
 			require("mason").setup(opts)
 			local mr = require("mason-registry")
